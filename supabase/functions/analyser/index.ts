@@ -271,7 +271,7 @@ async function terminerPlateforme(admin: SupabaseClient, cible: Table, ligneId: 
   if (!gagne?.length) return;
   const ligne = gagne[0];
   try {
-    const decision = await teamLead(ligne.produit, ligne.marche_vinted, ligne.marche_lbc);
+    const decision = normaliserDecision(await teamLead(ligne.produit, ligne.marche_vinted, ligne.marche_lbc));
     // Garde-fou : la confiance ne peut pas dépasser ce que permet le nombre de comparables
     const nb = (ligne.marche_vinted?.global?.nb ?? 0) + (ligne.marche_lbc?.global?.nb ?? 0);
     const plafond = nb < 3 ? 0.4 : nb < 6 ? 0.6 : nb < 10 ? 0.8 : 1;
@@ -318,6 +318,25 @@ async function retourApify(admin: SupabaseClient, rec: any, corps: any) {
 }
 
 // ---------- Agent 4 : team lead ----------
+
+// L'IA écrit parfois mal un nom de champ : on remet les prix au format attendu.
+function normaliserDecision(d: any) {
+  const prixDe = (o: any) => {
+    if (!o || typeof o !== "object") return { prix_affiche: null, prix_plancher: null };
+    const affiche = Number(o.prix_affiche ?? o.prix ?? NaN);
+    const cle = Object.keys(o).find((k) => k.startsWith("prix_plan"));
+    const plancher = Number(cle ? o[cle] : NaN);
+    const a = Number.isFinite(affiche) && affiche > 0 ? Math.round(affiche) : null;
+    const p = Number.isFinite(plancher) && plancher > 0 ? Math.round(plancher) : (a ? Math.round(a * 0.85) : null);
+    return { prix_affiche: a, prix_plancher: p && a ? Math.min(p, a) : p };
+  };
+  return {
+    ...d,
+    vinted: prixDe(d?.vinted),
+    lbc: prixDe(d?.lbc),
+    alertes: Array.isArray(d?.alertes) ? d.alertes : [],
+  };
+}
 
 async function teamLead(produit: any, vinted: any, lbc: any) {
   return gemini([{

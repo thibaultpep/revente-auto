@@ -8,7 +8,7 @@ const sb = createClient(CONFIG.supabaseUrl, CONFIG.supabaseKey, {
   auth: { persistSession: true, autoRefreshToken: true },
 });
 
-const VERSION = 'v5';
+const VERSION = 'v6';
 const CHARGEE_A = new Date().toLocaleTimeString('fr-FR');
 const app = document.getElementById('app');
 
@@ -369,10 +369,16 @@ async function ecranDetail(id) {
   state.canal?.unsubscribe();
   state.canal = sb.channel(`annonce-${id}`)
     .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'annonces', filter: `id=eq.${id}` },
-      (p) => { if (location.hash === `#/a/${id}`) afficher(p.new); })
+      // le message temps réel omet les gros champs inchangés : on relit la ligne complète
+      async () => {
+        if (location.hash !== `#/a/${id}`) return;
+        const { data } = await sb.from('annonces').select('*').eq('id', id).maybeSingle();
+        if (data) afficher(data);
+      })
     .subscribe();
 
-  let plateforme = 'vinted';
+  // onglet par défaut : la plateforme conseillée par le team lead
+  let plateforme = a.decision?.plateforme_conseillee === 'lbc' || a.produit?.adapte_vinted === false ? 'lbc' : 'vinted';
   const urls = await urlsPhotos(a.photos ?? []);
 
   async function enregistrer(champs) {
@@ -407,7 +413,9 @@ async function ecranDetail(id) {
     const p = a.produit, d = a.decision;
     if (p && d && !EN_COURS.includes(a.statut)) {
       const marche = plateforme === 'vinted' ? a.marche_vinted : a.marche_lbc;
-      const prix = d[plateforme] ?? {};
+      const prix = { ...(d[plateforme] ?? {}) };
+      // garde-fou si l'IA a mal nommé le champ : plancher = 85 % du prix affiché
+      if (prix.prix_plancher == null && prix.prix_affiche != null) prix.prix_plancher = Math.round(prix.prix_affiche * 0.85);
       const cleTitre = `titre_${plateforme}`, cleDesc = `description_${plateforme}`;
 
       bloc.push(h('div', { class: 'onglets', role: 'tablist' },
