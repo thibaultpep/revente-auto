@@ -8,7 +8,8 @@ const sb = createClient(CONFIG.supabaseUrl, CONFIG.supabaseKey, {
   auth: { persistSession: true, autoRefreshToken: true },
 });
 
-const VERSION = 'v3';
+const VERSION = 'v4';
+const CHARGEE_A = new Date().toLocaleTimeString('fr-FR');
 const app = document.getElementById('app');
 
 // Diagnostic : toute erreur JavaScript s'affiche en bas de l'écran (utile sur téléphone).
@@ -292,8 +293,11 @@ function ecranNouveau() {
     if (fichiers.length > aTraiter.length) toast('6 photos maximum');
   };
 
-  const camera = h('input', { type: 'file', accept: 'image/*', capture: 'environment', class: 'cache', onchange: (e) => ajouter(e.target) });
-  const galerie = h('input', { type: 'file', accept: 'image/*', multiple: true, class: 'cache', onchange: (e) => ajouter(e.target) });
+  // Les champs fichier sont DANS les boutons (balise label) : le toucher ouvre le sélecteur
+  // nativement, sans clic simulé. On écoute « change » et « input » (selon les navigateurs).
+  const surSelection = (e) => { if (e.target.files?.length) ajouter(e.target); };
+  const camera = h('input', { type: 'file', accept: 'image/*', capture: 'environment', class: 'cache', onchange: surSelection, oninput: surSelection });
+  const galerie = h('input', { type: 'file', accept: 'image/*', multiple: true, class: 'cache', onchange: surSelection, oninput: surSelection });
 
   envoyer.addEventListener('click', async () => {
     if (!state.autorise) {
@@ -334,11 +338,11 @@ function ecranNouveau() {
       h('button', { class: 'retour', onclick: () => aller('#/'), 'aria-label': 'Retour' }, '←'),
       h('h1', {}, 'Nouvel objet')),
     h('main', { class: 'page' },
-      h('p', { class: 'aide' }, `3 à 6 photos : vue d’ensemble, étiquette ou marque, défauts éventuels. (${VERSION})`),
+      h('p', { class: 'aide' }, `3 à 6 photos : vue d’ensemble, étiquette ou marque, défauts éventuels. (${VERSION}, page chargée à ${CHARGEE_A})`),
       h('div', { class: 'rangee' },
-        h('button', { class: 'btn', onclick: () => camera.click() }, '📷 Prendre une photo'),
-        h('button', { class: 'btn', onclick: () => galerie.click() }, '🖼️ Galerie')),
-      camera, galerie, grille,
+        h('label', { class: 'btn' }, '📷 Prendre une photo', camera),
+        h('label', { class: 'btn' }, '🖼️ Galerie', galerie)),
+      grille,
       h('label', {}, 'Note pour les agents', note),
       envoyer, progression),
   );
