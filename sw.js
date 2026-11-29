@@ -1,6 +1,6 @@
 // Revente — service worker : coquille de l'appli disponible hors ligne.
 const VERSION = 'revente-v5';
-const SHELL = ['./', 'index.html', 'manifest.webmanifest', 'css/app.css', 'js/app.js', 'js/config.js',
+const SHELL = ['./', 'index.html', 'manifest.webmanifest', 'css/app.css?v=5', 'js/app.js?v=5', 'js/config.js',
   'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', (e) => {
@@ -19,7 +19,7 @@ self.addEventListener('fetch', (e) => {
   const url = new URL(req.url);
   if (req.method !== 'GET' || url.origin !== self.location.origin) return;
   e.respondWith(
-    fetch(req).then((res) => {
+    fetch(req, { cache: 'no-cache' }).then((res) => { // revalide auprès de GitHub : toujours la dernière version
       if (res.ok && res.type === 'basic') {
         const copie = res.clone();
         caches.open(VERSION).then((c) => c.put(req, copie));
