@@ -8,7 +8,7 @@ const sb = createClient(CONFIG.supabaseUrl, CONFIG.supabaseKey, {
   auth: { persistSession: true, autoRefreshToken: true },
 });
 
-const VERSION = 'v9';
+const VERSION = 'v10';
 const CHARGEE_A = new Date().toLocaleTimeString('fr-FR');
 const app = document.getElementById('app');
 
@@ -525,14 +525,20 @@ async function ecranDetail(id) {
 
   function boutonRelancer(a, toutRefaire) {
     return h('button', { class: 'btn principal', onclick: async () => {
-      if (toutRefaire) await enregistrer({ produit: null });
+      // On garde le modèle que l'utilisateur a confirmé : l'IA ne doit pas le remplacer
+      if (toutRefaire) {
+        const p = a.produit;
+        await enregistrer({ produit: p?.modele_confirme
+          ? { _a_refaire: true, modele_confirme: p.modele_confirme, marque_confirmee: p.marque_confirmee ?? p.marque ?? null }
+          : null });
+      }
       try {
         await lancerAnalyse(a.id);
         toast('Analyse relancée'); setTimeout(relire, 1500);
       } catch (e) {
         toast(e.message);
       }
-    } }, toutRefaire ? 'Relancer l’analyse complète' : 'Relancer l’étude de prix');
+    } }, toutRefaire ? 'Relire les photos (tout refaire)' : 'Relancer l’étude de prix');
   }
 
   // Choix du modèle : un toucher sur un candidat (ou saisie libre) relance l'étude de prix
@@ -548,6 +554,8 @@ async function ecranDetail(id) {
       const np = {
         ...p,
         modele,
+        modele_confirme: modele,
+        marque_confirmee: p.marque ?? null,
         modeles_possibles: [],
         requete_recherche: `${marque}${modele}`.trim(),
         requete_recherche_large: p.requete_recherche_large || `${marque}${p.type_objet ?? ''}`.trim(),
@@ -586,6 +594,7 @@ async function ecranDetail(id) {
         h('button', { class: 'btn principal', onclick: async () => {
           const np = { ...p, etat: etat.value };
           for (const [k, el] of Object.entries(champs)) np[k] = el.value.trim() || null;
+          if (np.modele && np.modele !== p.modele) { np.modele_confirme = np.modele; np.marque_confirmee = np.marque; np.modeles_possibles = []; }
           await enregistrer({ produit: np });
           try { await lancerAnalyse(a.id); toast('Nouvelle étude de prix lancée'); setTimeout(relire, 1500); } catch (e) { toast(e.message); }
         } }, 'Relancer l’étude de prix'),

@@ -403,11 +403,29 @@ async function demarrer(admin: SupabaseClient, cible: Table, ligne: any, charger
     await maj({ statut: "analyse_produit", erreur: null, marche_vinted: null, marche_lbc: null, decision: null });
 
     // Si le produit est déjà décrit (correction manuelle ou test), on saute l'agent produit
+    // Analyse complète si pas encore de produit, ou si l'utilisateur l'a redemandée (_a_refaire).
+    // Un modèle confirmé par l'utilisateur n'est jamais remis en cause par l'IA.
     let produit = ligne.produit;
-    if (!produit) {
+    if (!produit || produit._a_refaire) {
+      const confirme = produit?.modele_confirme as string | undefined;
+      const marqueConfirmee = produit?.marque_confirmee as string | undefined;
       const photos = await chargerPhotos();
       if (!photos.length) throw new Error("Aucune photo");
-      produit = await agentProduit(photos, ligne.note);
+      const note = [ligne.note, confirme ? `Modèle confirmé par le vendeur, à utiliser tel quel : ${[marqueConfirmee, confirme].filter(Boolean).join(" ")}` : null]
+        .filter(Boolean).join("\n");
+      produit = await agentProduit(photos, note || null);
+      if (confirme) {
+        const marque = marqueConfirmee ?? produit.marque;
+        produit = {
+          ...produit,
+          marque,
+          modele: confirme,
+          modele_confirme: confirme,
+          marque_confirmee: marqueConfirmee,
+          modeles_possibles: [],
+          requete_recherche: [marque, confirme].filter(Boolean).join(" "),
+        };
+      }
     }
     await maj({ produit, statut: "etude_marche" });
 

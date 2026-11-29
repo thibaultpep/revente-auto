@@ -1,6 +1,6 @@
 // Revente — service worker : coquille de l'appli disponible hors ligne.
-const VERSION = 'revente-v9';
-const SHELL = ['./', 'index.html', 'manifest.webmanifest', 'css/app.css?v=9', 'js/app.js?v=9', 'js/config.js',
+const VERSION = 'revente-v10';
+const SHELL = ['./', 'index.html', 'manifest.webmanifest', 'css/app.css?v=10', 'js/app.js?v=10', 'js/config.js',
   'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', (e) => {
