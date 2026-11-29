@@ -73,15 +73,40 @@ const EN_COURS = ['en_attente', 'analyse_produit', 'etude_marche', 'decision'];
 const PUBLIE = ['publie_vinted', 'publie_lbc', 'publie_tout'];
 
 // Réduit une photo à 1600 px max en JPEG : envoi plus rapide, analyse moins coûteuse.
+// Deux méthodes de décodage ; si aucune ne marche, on garde la photo d'origine.
+async function decoder(fichier) {
+  try {
+    return await createImageBitmap(fichier, { imageOrientation: 'from-image' });
+  } catch {
+    const url = URL.createObjectURL(fichier);
+    try {
+      const img = new Image();
+      img.src = url;
+      await img.decode();
+      return img;
+    } finally {
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+  }
+}
+
 async function reduirePhoto(fichier, max = 1600) {
-  const bmp = await createImageBitmap(fichier, { imageOrientation: 'from-image' });
-  const ratio = Math.min(1, max / Math.max(bmp.width, bmp.height));
-  const c = document.createElement('canvas');
-  c.width = Math.round(bmp.width * ratio);
-  c.height = Math.round(bmp.height * ratio);
-  c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
-  bmp.close?.();
-  return new Promise((ok, ko) => c.toBlob((b) => (b ? ok(b) : ko(new Error('Photo illisible'))), 'image/jpeg', 0.85));
+  try {
+    const src = await decoder(fichier);
+    const w = src.naturalWidth ?? src.width, hh = src.naturalHeight ?? src.height;
+    const ratio = Math.min(1, max / Math.max(w, hh));
+    const c = document.createElement('canvas');
+    c.width = Math.round(w * ratio);
+    c.height = Math.round(hh * ratio);
+    c.getContext('2d').drawImage(src, 0, 0, c.width, c.height);
+    src.close?.();
+    const blob = await new Promise((ok) => c.toBlob(ok, 'image/jpeg', 0.85));
+    if (blob && blob.size > 0) return blob;
+  } catch (e) {
+    console.warn('Réduction impossible, photo d’origine conservée', e);
+  }
+  if (fichier.size > 10 * 1024 * 1024) throw new Error(`« ${fichier.name} » est trop lourde (plus de 10 Mo)`);
+  return fichier;
 }
 
 // URLs signées (le stockage des photos est privé), mises en cache 50 min
@@ -228,21 +253,31 @@ function ecranNouveau() {
     envoyer.textContent = photos.length ? `Analyser (${photos.length} photo${photos.length > 1 ? 's' : ''})` : 'Analyser';
   };
 
-  const ajouter = async (fichiers) => {
-    for (const f of [...fichiers].slice(0, 6 - photos.length)) {
+  const ajouter = async (input) => {
+    const fichiers = [...(input.files ?? [])];
+    input.value = '';
+    if (!fichiers.length) {
+      progression.textContent = 'Aucune photo reçue du sélecteur. Réessaie, ou utilise l’autre bouton.';
+      return;
+    }
+    const aTraiter = fichiers.slice(0, 6 - photos.length);
+    const erreurs = [];
+    for (const [i, f] of aTraiter.entries()) {
+      progression.textContent = `Lecture des photos (${i + 1}/${aTraiter.length})…`;
       try {
         const blob = await reduirePhoto(f);
         photos.push({ blob, url: URL.createObjectURL(blob) });
-      } catch {
-        toast('Une photo n’a pas pu être lue');
+      } catch (e) {
+        erreurs.push(e.message);
       }
+      rafraichir();
     }
-    if (photos.length >= 6) toast('6 photos maximum');
-    rafraichir();
+    progression.textContent = erreurs.length ? `Photo ignorée : ${erreurs.join(' · ')}` : '';
+    if (fichiers.length > aTraiter.length) toast('6 photos maximum');
   };
 
-  const camera = h('input', { type: 'file', accept: 'image/*', capture: 'environment', hidden: true, onchange: (e) => { ajouter(e.target.files); e.target.value = ''; } });
-  const galerie = h('input', { type: 'file', accept: 'image/*', multiple: true, hidden: true, onchange: (e) => { ajouter(e.target.files); e.target.value = ''; } });
+  const camera = h('input', { type: 'file', accept: 'image/*', capture: 'environment', class: 'cache', onchange: (e) => ajouter(e.target) });
+  const galerie = h('input', { type: 'file', accept: 'image/*', multiple: true, class: 'cache', onchange: (e) => ajouter(e.target) });
 
   envoyer.addEventListener('click', async () => {
     if (!state.autorise) {
@@ -260,7 +295,8 @@ function ecranNouveau() {
       for (const [i, p] of photos.entries()) {
         progression.textContent = `Envoi des photos (${i + 1}/${photos.length})…`;
         const chemin = `${uid}/${id}/${i + 1}.jpg`;
-        const { error } = await sb.storage.from('photos').upload(chemin, p.blob, { contentType: 'image/jpeg', upsert: true });
+        const type = p.blob.type || 'image/jpeg';
+        const { error } = await sb.storage.from('photos').upload(chemin, p.blob, { contentType: type, upsert: true });
         if (error) throw error;
         chemins.push(chemin);
       }

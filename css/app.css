@@ -144,3 +144,5 @@ details[open] summary { margin-bottom: 4px; }
   opacity: 0; pointer-events: none; transition: 0.2s; max-width: calc(100% - 32px); text-align: center;
 }
 #toast.visible { opacity: 1; transform: translate(-50%, 0); }
+/* champs fichier invisibles mais toujours actifs (certains Android ignorent les champs « hidden ») */
+.cache { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }

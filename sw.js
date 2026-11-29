@@ -1,5 +1,5 @@
 // Revente — service worker : coquille de l'appli disponible hors ligne.
-const VERSION = 'revente-v1';
+const VERSION = 'revente-v2';
 const SHELL = ['./', 'index.html', 'manifest.webmanifest', 'css/app.css', 'js/app.js', 'js/config.js',
   'icons/icon-192.png', 'icons/icon-512.png'];
 
