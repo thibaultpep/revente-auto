@@ -289,6 +289,11 @@ async function terminerPlateforme(admin: SupabaseClient, cible: Table, ligneId: 
     // Modèle inconnu + prix très dispersés : le prix proposé n'est qu'un ordre de grandeur
     const g = ligne.marche_lbc?.global?.nb ? ligne.marche_lbc.global : ligne.marche_vinted?.global;
     const disperse = g?.p25 && g?.p75 && g.p75 / g.p25 > 2.5;
+    const exacts = (ligne.marche_vinted?.modele_exact?.nb ?? 0) + (ligne.marche_lbc?.modele_exact?.nb ?? 0);
+    if (ligne.produit?.modele && exacts === 0) {
+      plafond = Math.min(plafond, 0.3);
+      decision.alertes = [`Aucune annonce de ${ligne.produit.marque ?? ""} ${ligne.produit.modele} trouvée : ce prix n'est qu'un ordre de grandeur tiré de modèles voisins. Vérifie le prix neuf et ajuste.`.replace("  ", " "), ...decision.alertes];
+    }
     if (!ligne.produit?.modele && disperse) {
       plafond = Math.min(plafond, 0.3);
       decision.alertes = [`Modèle inconnu : les prix comparables vont de ${g.min} à ${g.max} €. Indique le modèle pour un prix fiable.`, ...decision.alertes];
@@ -320,7 +325,7 @@ async function retourApify(admin: SupabaseClient, rec: any, corps: any) {
     const items = await r.json();
     console.log(`[retour-${plateforme}] ${Array.isArray(items) ? items.length : 0} annonces reçues`);
     const comparables = await filtrerComparables(produit, normaliser(plateforme, Array.isArray(items) ? items : [], produit), plateforme);
-    await admin.from("recherches").update({ statut: "terminee" }).eq("id", rec.id);
+    await admin.from("recherches").update({ statut: "terminee", resultat: comparables }).eq("id", rec.id);
 
     // Trop peu de résultats : 2e tentative avec la requête large
     if (comparables.length < MIN_COMPARABLES && rec.tentative === 1 && produit.requete_recherche_large
@@ -328,7 +333,18 @@ async function retourApify(admin: SupabaseClient, rec: any, corps: any) {
       await lancerRecherche(admin, cible, rec.ligne_id, plateforme, produit.requete_recherche_large, 2, produit);
       return;
     }
-    await terminerPlateforme(admin, cible, rec.ligne_id, plateforme, synthese(comparables, rec.requete));
+    // 2e tentative : on fusionne avec les annonces précises de la 1re (souvent le modèle exact)
+    let tous = comparables, requetes = rec.requete;
+    if (rec.tentative === 2) {
+      const { data: premiere } = await admin.from("recherches").select("resultat, requete")
+        .eq("ligne_id", rec.ligne_id).eq("plateforme", plateforme).eq("tentative", 1)
+        .order("created_at", { ascending: false }).limit(1).maybeSingle();
+      const precis: Comparable[] = premiere?.resultat ?? [];
+      const vus = new Set(precis.map((c) => c.id));
+      tous = [...precis, ...comparables.filter((c) => !vus.has(c.id))];
+      if (premiere?.requete) requetes = `${premiere.requete} + ${rec.requete}`;
+    }
+    await terminerPlateforme(admin, cible, rec.ligne_id, plateforme, synthese(tous, requetes));
   } catch (e) {
     await admin.from("recherches").update({ statut: "echec" }).eq("id", rec.id);
     await terminerPlateforme(admin, cible, rec.ligne_id, plateforme, { erreur: msg(e) });
@@ -365,7 +381,7 @@ Marché Vinted : ${JSON.stringify(vinted)}
 Marché Le Bon Coin : ${JSON.stringify(lbc)}
 
 Méthode :
-- Si "modele_exact" existe, il pèse plus que "global" (même modèle). Sinon, base-toi sur "global" et "par_etat".
+- Si "modele_exact" existe, il pèse plus que "global" (même modèle). Sinon, base-toi sur "global" et "par_etat", en tenant compte que ce sont des modèles différents (gamme de prix neuf plus haute ou plus basse que l'objet) : ne reprends pas leur médiane telle quelle.
 - Base-toi sur les annonces du même état (par_etat). Les annonces "vendus" valent plus que les annonces en ligne (un prix affiché n'est pas un prix de vente).
 - Objectif : vendre en 1 à 3 semaines. Vise autour de la médiane de l'état équivalent, un peu en dessous s'il y a beaucoup d'offres.
 - Sur Vinted, les acheteurs négocient souvent ~10-20 % : prix affiché légèrement au-dessus du prix visé, prix plancher = prix visé.
@@ -424,7 +440,26 @@ async function demarrer(admin: SupabaseClient, cible: Table, ligne: any, charger
           marque_confirmee: marqueConfirmee,
           modeles_possibles: [],
           requete_recherche: [marque, confirme].filter(Boolean).join(" "),
+          requete_recherche_large: [marque, String(confirme).split(" ")[0]].filter(Boolean).join(" "),
         };
+      }
+    }
+    // Modèle confirmé par l'utilisateur mais textes écrits pour un autre modèle : on les réécrit
+    if (produit.modele_confirme && ![produit.titre_vinted, produit.titre_lbc].some((t: string) =>
+      (t ?? "").toLowerCase().includes(String(produit.modele_confirme).toLowerCase()))) {
+      try {
+        const textes = await gemini([{
+          text: `Réécris ces textes d'annonce pour qu'ils parlent du bon modèle : ${[produit.marque, produit.modele_confirme].filter(Boolean).join(" ")}.
+Retire toute mention d'un autre modèle. Garde l'état, les défauts et le ton. N'invente aucune caractéristique technique.
+${JSON.stringify({ titre_vinted: produit.titre_vinted, titre_lbc: produit.titre_lbc, description_vinted: produit.description_vinted, description_lbc: produit.description_lbc })}
+Réponds en JSON avec les 4 mêmes champs (titres : 60 caractères max).`,
+        }], "textes-modele");
+        for (const k of ["titre_vinted", "titre_lbc", "description_vinted", "description_lbc"]) {
+          if (typeof textes?.[k] === "string" && textes[k].trim()) produit[k] = textes[k].trim();
+        }
+        produit.questions = (produit.questions ?? []).filter((q: string) => !/mod[eè]le|étiquette/i.test(q));
+      } catch (e) {
+        console.log(`[textes-modele] ${msg(e)}`);
       }
     }
     await maj({ produit, statut: "etude_marche" });

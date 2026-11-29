@@ -8,7 +8,7 @@ const sb = createClient(CONFIG.supabaseUrl, CONFIG.supabaseKey, {
   auth: { persistSession: true, autoRefreshToken: true },
 });
 
-const VERSION = 'v10';
+const VERSION = 'v11';
 const CHARGEE_A = new Date().toLocaleTimeString('fr-FR');
 const app = document.getElementById('app');
 
@@ -558,7 +558,7 @@ async function ecranDetail(id) {
         marque_confirmee: p.marque ?? null,
         modeles_possibles: [],
         requete_recherche: `${marque}${modele}`.trim(),
-        requete_recherche_large: p.requete_recherche_large || `${marque}${p.type_objet ?? ''}`.trim(),
+        requete_recherche_large: `${marque}${modele.split(' ')[0]}`.trim(),
       };
       await enregistrer({ produit: np });
       try { await lancerAnalyse(a.id); toast(`Étude de prix relancée pour ${modele}`); setTimeout(relire, 1500); } catch (e) { toast(e.message); }
@@ -594,7 +594,12 @@ async function ecranDetail(id) {
         h('button', { class: 'btn principal', onclick: async () => {
           const np = { ...p, etat: etat.value };
           for (const [k, el] of Object.entries(champs)) np[k] = el.value.trim() || null;
-          if (np.modele && np.modele !== p.modele) { np.modele_confirme = np.modele; np.marque_confirmee = np.marque; np.modeles_possibles = []; }
+          if (np.modele && np.modele !== p.modele) {
+            np.modele_confirme = np.modele; np.marque_confirmee = np.marque; np.modeles_possibles = [];
+            // si l'utilisateur n'a pas touché aux recherches, on les recale sur le nouveau modèle
+            if (np.requete_recherche === p.requete_recherche) np.requete_recherche = [np.marque, np.modele].filter(Boolean).join(' ');
+            if (np.requete_recherche_large === p.requete_recherche_large) np.requete_recherche_large = [np.marque, np.modele.split(' ')[0]].filter(Boolean).join(' ');
+          }
           await enregistrer({ produit: np });
           try { await lancerAnalyse(a.id); toast('Nouvelle étude de prix lancée'); setTimeout(relire, 1500); } catch (e) { toast(e.message); }
         } }, 'Relancer l’étude de prix'),
