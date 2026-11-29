@@ -8,7 +8,7 @@ const sb = createClient(CONFIG.supabaseUrl, CONFIG.supabaseKey, {
   auth: { persistSession: true, autoRefreshToken: true },
 });
 
-const VERSION = 'v8';
+const VERSION = 'v9';
 const CHARGEE_A = new Date().toLocaleTimeString('fr-FR');
 const app = document.getElementById('app');
 
@@ -542,6 +542,8 @@ async function ecranDetail(id) {
     const valider = async (modele) => {
       modele = (modele ?? '').trim();
       if (!modele) return toast('Indique un modèle');
+      // si l'utilisateur a tapé la marque dans le modèle (« KEF Coda W »), on ne la répète pas
+      if (p.marque && modele.toLowerCase().startsWith(p.marque.toLowerCase() + ' ')) modele = modele.slice(p.marque.length + 1).trim();
       const marque = p.marque ? `${p.marque} ` : '';
       const np = {
         ...p,
