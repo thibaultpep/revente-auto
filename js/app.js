@@ -8,7 +8,7 @@ const sb = createClient(CONFIG.supabaseUrl, CONFIG.supabaseKey, {
   auth: { persistSession: true, autoRefreshToken: true },
 });
 
-const VERSION = 'v4';
+const VERSION = 'v5';
 const CHARGEE_A = new Date().toLocaleTimeString('fr-FR');
 const app = document.getElementById('app');
 
@@ -602,12 +602,20 @@ async function verifierAutorisation() {
 
 window.addEventListener('hashchange', rendre);
 
-sb.auth.onAuthStateChange(async (evt, session) => {
+// Supabase renvoie « SIGNED_IN » à chaque fois que l'onglet redevient visible (par exemple au
+// retour de la galerie photo). On ne redessine l'écran que si l'utilisateur a vraiment changé,
+// sinon on effacerait les photos en cours de sélection.
+let premierRendu = true;
+sb.auth.onAuthStateChange((evt, session) => {
   const avant = state.session?.user?.id;
   state.session = session;
-  if (evt === 'TOKEN_REFRESHED' && avant === session?.user?.id) return;
-  await verifierAutorisation();
-  rendre();
+  if (!premierRendu && avant === session?.user?.id) return;
+  premierRendu = false;
+  // différé : les appels Supabase faits directement dans ce rappel peuvent se bloquer
+  setTimeout(async () => {
+    await verifierAutorisation();
+    rendre();
+  }, 0);
 });
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
