@@ -8,7 +8,21 @@ const sb = createClient(CONFIG.supabaseUrl, CONFIG.supabaseKey, {
   auth: { persistSession: true, autoRefreshToken: true },
 });
 
+const VERSION = 'v3';
 const app = document.getElementById('app');
+
+// Diagnostic : toute erreur JavaScript s'affiche en bas de l'écran (utile sur téléphone).
+function afficherErreur(texte) {
+  let zone = document.getElementById('diag');
+  if (!zone) {
+    zone = document.createElement('pre');
+    zone.id = 'diag';
+    document.body.append(zone);
+  }
+  zone.textContent = `${zone.textContent}${new Date().toLocaleTimeString()} ${texte}\n`.slice(-1500);
+}
+window.addEventListener('error', (e) => afficherErreur(`Erreur : ${e.message}`));
+window.addEventListener('unhandledrejection', (e) => afficherErreur(`Erreur : ${e.reason?.message ?? e.reason}`));
 const state = { session: null, autorise: false, annonces: [], canal: null, urls: new Map() };
 
 // ---------- Outils ----------
@@ -255,6 +269,7 @@ function ecranNouveau() {
 
   const ajouter = async (input) => {
     const fichiers = [...(input.files ?? [])];
+    progression.textContent = `${fichiers.length} photo(s) reçue(s)…`;
     input.value = '';
     if (!fichiers.length) {
       progression.textContent = 'Aucune photo reçue du sélecteur. Réessaie, ou utilise l’autre bouton.';
@@ -269,6 +284,7 @@ function ecranNouveau() {
         photos.push({ blob, url: URL.createObjectURL(blob) });
       } catch (e) {
         erreurs.push(e.message);
+        afficherErreur(`Photo ${i + 1} (${f.type || 'type inconnu'}, ${Math.round(f.size / 1024)} Ko) : ${e.message}`);
       }
       rafraichir();
     }
@@ -318,7 +334,7 @@ function ecranNouveau() {
       h('button', { class: 'retour', onclick: () => aller('#/'), 'aria-label': 'Retour' }, '←'),
       h('h1', {}, 'Nouvel objet')),
     h('main', { class: 'page' },
-      h('p', { class: 'aide' }, '3 à 6 photos : vue d’ensemble, étiquette ou marque, défauts éventuels.'),
+      h('p', { class: 'aide' }, `3 à 6 photos : vue d’ensemble, étiquette ou marque, défauts éventuels. (${VERSION})`),
       h('div', { class: 'rangee' },
         h('button', { class: 'btn', onclick: () => camera.click() }, '📷 Prendre une photo'),
         h('button', { class: 'btn', onclick: () => galerie.click() }, '🖼️ Galerie')),
