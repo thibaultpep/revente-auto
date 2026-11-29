@@ -60,3 +60,20 @@ create table public.autorises (
 );
 alter table public.autorises enable row level security;
 create policy "voir son autorisation" on public.autorises for select to authenticated using ((select auth.uid()) = user_id);
+
+-- Inscriptions fermées : seuls les e-mails listés peuvent créer un compte
+-- (ajouter un e-mail : insert into public.inscriptions_autorisees values ('x@y.fr');)
+create table public.inscriptions_autorisees (email text primary key);
+alter table public.inscriptions_autorisees enable row level security;
+
+create or replace function public.bloquer_inscriptions() returns trigger
+language plpgsql security definer set search_path = '' as $$
+begin
+  if not exists (select 1 from public.inscriptions_autorisees where lower(email) = lower(new.email)) then
+    raise exception 'Inscriptions fermées';
+  end if;
+  return new;
+end; $$;
+revoke execute on function public.bloquer_inscriptions() from public, anon, authenticated;
+create trigger bloquer_inscriptions before insert on auth.users
+  for each row execute function public.bloquer_inscriptions();

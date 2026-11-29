@@ -23,6 +23,7 @@ Les scrapers Apify sont lancés en asynchrone : Apify rappelle la fonction quand
 ## Sécurité
 
 - Chaque compte ne voit que ses annonces et ses photos (RLS). Le stockage des photos est privé, l'appli affiche les photos par des liens signés valables 1 h.
+- Les inscriptions sont fermées : seuls les e-mails de la table `inscriptions_autorisees` peuvent créer un compte.
 - Seuls les comptes de la table `autorises` peuvent lancer une analyse, ce qui protège les quotas Gemini et Apify.
 - Les retours d'Apify sont authentifiés par un jeton unique à chaque recherche.
 - Les clés Gemini et Apify sont des secrets Supabase. Elles ne figurent pas dans ce dépôt.
