@@ -8,7 +8,7 @@ const sb = createClient(CONFIG.supabaseUrl, CONFIG.supabaseKey, {
   auth: { persistSession: true, autoRefreshToken: true },
 });
 
-const VERSION = 'v11';
+const VERSION = 'v12';
 const CHARGEE_A = new Date().toLocaleTimeString('fr-FR');
 const app = document.getElementById('app');
 
@@ -487,11 +487,10 @@ async function ecranDetail(id) {
       bloc.push(h('section', { class: 'carte publier' },
         h('h2', {}, `Publier sur ${plateforme === 'vinted' ? 'Vinted' : 'Le Bon Coin'}`),
         h('ol', { class: 'aide' },
-          h('li', {}, '« Tout copier » met le titre, la description et le prix dans le presse-papier.'),
-          h('li', {}, '« Partager les photos » : choisis l’appli dans la liste, puis colle le texte.')),
-        h('div', { class: 'rangee' },
-          h('button', { class: 'btn', onclick: () => copier(`${titre.value}\n\n${desc.value}\n\nPrix : ${prixAff.value} €`, 'Annonce copiée') }, 'Tout copier'),
-          h('button', { class: 'btn principal', onclick: () => partagerPhotos(urls, titre.value, desc.value) }, 'Partager les photos')),
+          h('li', {}, '« Préparer » enregistre les photos sur ton téléphone et copie le titre + la description.'),
+          h('li', {}, `Ouvre ${plateforme === 'vinted' ? 'Vinted' : 'Le Bon Coin'}, ajoute les photos (dossier Téléchargements), colle le texte, mets le prix.`)),
+        h('button', { class: 'btn principal', onclick: () => preparer(urls, titre.value, desc.value) }, '📥 Préparer (photos + texte)'),
+        h('button', { class: 'btn', onclick: () => copier(`${titre.value}\n\n${desc.value}`, 'Texte copié') }, 'Recopier le texte'),
         h('a', { class: 'btn', href: plateforme === 'vinted' ? 'https://www.vinted.fr/items/new' : 'https://www.leboncoin.fr/deposer-une-annonce',
           target: '_blank', rel: 'noopener' }, `Ouvrir ${plateforme === 'vinted' ? 'Vinted' : 'Le Bon Coin'}`),
         h('button', { class: 'btn', onclick: () => marquerPublie(a, plateforme) },
@@ -624,20 +623,26 @@ async function marquerPublie(a, plateforme) {
   rendre(); // au cas où le temps réel tarde
 }
 
-async function partagerPhotos(urls, titre, desc) {
+// Vinted et Le Bon Coin n'acceptent pas les photos partagées depuis une autre appli :
+// on les enregistre dans les Téléchargements du téléphone et on copie le texte.
+async function preparer(urls, titre, desc) {
   try {
     await navigator.clipboard.writeText(`${titre}\n\n${desc}`).catch(() => {});
-    const fichiers = await Promise.all(urls.map(async (u, i) => {
-      const b = await (await fetch(u)).blob();
-      return new File([b], `photo-${i + 1}.jpg`, { type: 'image/jpeg' });
-    }));
-    if (navigator.canShare?.({ files: fichiers })) {
-      await navigator.share({ files: fichiers, title: titre, text: `${titre}\n\n${desc}` });
-    } else {
-      toast('Partage de photos non disponible sur ce navigateur');
+    const base = (titre || 'annonce').toLowerCase().normalize('NFD').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40);
+    for (const [i, u] of urls.entries()) {
+      const blob = await (await fetch(u)).blob();
+      const lien = document.createElement('a');
+      lien.href = URL.createObjectURL(blob);
+      lien.download = `${base}-${i + 1}.jpg`;
+      document.body.append(lien);
+      lien.click();
+      lien.remove();
+      setTimeout(() => URL.revokeObjectURL(lien.href), 10_000);
+      await new Promise((r) => setTimeout(r, 400)); // Chrome bloque les téléchargements trop rapprochés
     }
+    toast(`${urls.length} photo${urls.length > 1 ? 's' : ''} enregistrée${urls.length > 1 ? 's' : ''} + texte copié ✓`);
   } catch (e) {
-    if (e.name !== 'AbortError') toast(`Partage impossible : ${e.message}`);
+    toast(`Échec : ${e.message}`);
   }
 }
 

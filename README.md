@@ -9,7 +9,7 @@ C'est une appli web installable (PWA) : sur Android, ouvre le site dans Chrome p
 1. **Agent produit** (Gemini, vision) : il lit les photos et ta note, puis donne la marque, le modèle, la taille, l'état et les défauts. Il rédige aussi un titre et une description pour chaque plateforme.
 2. **Agent Vinted** et **agent Le Bon Coin**, en parallèle : ils récupèrent des annonces similaires via Apify. Gemini écarte celles qui ne sont pas comparables, puis l'agent calcule le minimum, la médiane et le maximum, par état et pour le modèle exact. S'il trouve moins de 5 comparables, il relance avec une recherche plus large.
 3. **Team lead** (Gemini) : il fixe un prix affiché et un prix plancher par plateforme, avec sa justification et les points à vérifier. Sa confiance est plafonnée selon le nombre de comparables.
-4. **Publication assistée** : boutons pour copier le texte, partager les photos (menu de partage Android, puis choisir Vinted ou Le Bon Coin) et ouvrir la page de dépôt. La publication reste manuelle : aucune des deux plateformes n'ouvre d'API aux particuliers, et un robot de publication ferait risquer la suspension du compte.
+4. **Publication assistée** : le bouton « Préparer » enregistre les photos dans les Téléchargements du téléphone et copie le texte ; un autre bouton ouvre la page de dépôt. Vinted et Le Bon Coin n'acceptent pas les photos partagées depuis une autre appli. La publication reste manuelle : aucune des deux plateformes n'ouvre d'API aux particuliers, et un robot de publication ferait risquer la suspension du compte.
 
 Les scrapers Apify sont lancés en asynchrone : Apify rappelle la fonction quand les résultats sont prêts. Chaque étape tient ainsi sous la limite de 150 s des fonctions Supabase gratuites.
 
