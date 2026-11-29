@@ -8,7 +8,7 @@ const sb = createClient(CONFIG.supabaseUrl, CONFIG.supabaseKey, {
   auth: { persistSession: true, autoRefreshToken: true },
 });
 
-const VERSION = 'v7';
+const VERSION = 'v8';
 const CHARGEE_A = new Date().toLocaleTimeString('fr-FR');
 const app = document.getElementById('app');
 
@@ -370,12 +370,27 @@ async function ecranDetail(id) {
   state.canal = sb.channel(`annonce-${id}`)
     .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'annonces', filter: `id=eq.${id}` },
       // le message temps réel omet les gros champs inchangés : on relit la ligne complète
-      async () => {
-        if (location.hash !== `#/a/${id}`) return;
-        const { data } = await sb.from('annonces').select('*').eq('id', id).maybeSingle();
-        if (data) afficher(data);
-      })
+      () => relire())
     .subscribe();
+
+  // Filet de sécurité : le temps réel peut se couper quand l'appli passe en arrière-plan.
+  // On relit au retour sur l'appli, et toutes les 5 s tant que les agents travaillent.
+  let dernierStatut = a.statut, dernierMaj = a.updated_at;
+  async function relire() {
+    if (location.hash !== `#/a/${id}`) return;
+    const { data } = await sb.from('annonces').select('*').eq('id', id).maybeSingle();
+    if (data && (data.updated_at !== dernierMaj || data.statut !== dernierStatut)) {
+      dernierStatut = data.statut;
+      dernierMaj = data.updated_at;
+      afficher(data);
+    }
+  }
+  clearInterval(state.sondage);
+  state.sondage = setInterval(() => {
+    if (location.hash !== `#/a/${id}`) return clearInterval(state.sondage);
+    if (EN_COURS.includes(dernierStatut)) relire();
+  }, 5000);
+  document.onvisibilitychange = () => { if (document.visibilityState === 'visible') relire(); };
 
   // onglet par défaut : la plateforme conseillée par le team lead
   let plateforme = a.decision?.plateforme_conseillee === 'lbc' || a.produit?.adapte_vinted === false ? 'lbc' : 'vinted';
@@ -387,6 +402,8 @@ async function ecranDetail(id) {
   }
 
   function afficher(a) {
+    dernierStatut = a.statut;
+    dernierMaj = a.updated_at;
     const st = STATUTS[a.statut] ?? STATUTS.en_attente;
     const bloc = [];
 
@@ -511,7 +528,7 @@ async function ecranDetail(id) {
       if (toutRefaire) await enregistrer({ produit: null });
       try {
         await lancerAnalyse(a.id);
-        toast('Analyse relancée');
+        toast('Analyse relancée'); setTimeout(relire, 1500);
       } catch (e) {
         toast(e.message);
       }
@@ -534,7 +551,7 @@ async function ecranDetail(id) {
         requete_recherche_large: p.requete_recherche_large || `${marque}${p.type_objet ?? ''}`.trim(),
       };
       await enregistrer({ produit: np });
-      try { await lancerAnalyse(a.id); toast(`Étude de prix relancée pour ${modele}`); } catch (e) { toast(e.message); }
+      try { await lancerAnalyse(a.id); toast(`Étude de prix relancée pour ${modele}`); setTimeout(relire, 1500); } catch (e) { toast(e.message); }
     };
     return h('section', { class: 'carte modele' },
       h('h2', {}, 'Quel modèle exactement ?'),
@@ -568,7 +585,7 @@ async function ecranDetail(id) {
           const np = { ...p, etat: etat.value };
           for (const [k, el] of Object.entries(champs)) np[k] = el.value.trim() || null;
           await enregistrer({ produit: np });
-          try { await lancerAnalyse(a.id); toast('Nouvelle étude de prix lancée'); } catch (e) { toast(e.message); }
+          try { await lancerAnalyse(a.id); toast('Nouvelle étude de prix lancée'); setTimeout(relire, 1500); } catch (e) { toast(e.message); }
         } }, 'Relancer l’étude de prix'),
         boutonRelancer(a, true)));
   }
