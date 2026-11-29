@@ -129,12 +129,19 @@ Analyse ces photos d'un objet à vendre.${note ? `\nNote du vendeur (prioritaire
 Règles :
 - N'invente rien. Si une info (taille, modèle exact, matière) n'est pas lisible, mets null et ajoute une question dans "questions".
 - Décris honnêtement les défauts visibles.
-- Le MODÈLE exact fait le prix (une enceinte KEF vaut 50 € ou 1 500 € selon le modèle). Cherche-le activement : étiquette, plaque au dos ou dessous, inscription, numéro de référence, et design caractéristique (forme, grille, connectique, coloris).
+- Le MODÈLE exact fait le prix (une enceinte KEF vaut 50 € ou 1 500 € selon le modèle). Identifie-le en 3 temps, dans cet ordre :
+  1. "indices_visuels" : décris objectivement ce que tu vois de distinctif (textes et logos lisibles, forme, texture et finition du boîtier, rainures, matières, boutons et leur position, connectique, coloris exact), SANS nommer de modèle.
+  2. "gamme_envisagee" : liste les produits de la marque (ou des marques plausibles) du même type, toutes époques et séries confondues, y compris les séries limitées, collaborations et modèles moins connus. Ne te limite pas aux modèles les plus célèbres.
+  3. Compare chaque candidat aux indices et explique dans "raisonnement_modele" lequel colle et pourquoi les autres sont écartés (un seul indice contradictoire suffit à écarter un modèle).
+- Méfie-toi du réflexe « modèle le plus connu de la marque dans cette couleur » : c'est l'erreur la plus fréquente.
 - Si tu n'es pas certain du modèle : mets "modele": null, donne jusqu'à 3 candidats crédibles dans "modeles_possibles" (du plus probable au moins probable), et ajoute dans "questions" une demande de photo précise (ex « Photographie l'étiquette au dos de l'enceinte »).
 - Les requêtes de recherche servent à trouver des annonces comparables : courtes (2 à 5 mots), marque + modèle (ou meilleur candidat) + type, sans adjectifs ni quantités (pas de « deux », « lot », « paire de »).
 
-Réponds UNIQUEMENT en JSON :
+Réponds UNIQUEMENT en JSON, champs dans cet ordre :
 {
+  "indices_visuels": string[],
+  "gamme_envisagee": string[],
+  "raisonnement_modele": string,         // 2 à 4 phrases
   "type_objet": string,
   "marque": string|null,
   "modele": string|null,
