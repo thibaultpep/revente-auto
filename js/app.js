@@ -8,7 +8,7 @@ const sb = createClient(CONFIG.supabaseUrl, CONFIG.supabaseKey, {
   auth: { persistSession: true, autoRefreshToken: true },
 });
 
-const VERSION = 'v6';
+const VERSION = 'v7';
 const CHARGEE_A = new Date().toLocaleTimeString('fr-FR');
 const app = document.getElementById('app');
 
@@ -418,6 +418,9 @@ async function ecranDetail(id) {
       if (prix.prix_plancher == null && prix.prix_affiche != null) prix.prix_plancher = Math.round(prix.prix_affiche * 0.85);
       const cleTitre = `titre_${plateforme}`, cleDesc = `description_${plateforme}`;
 
+      // Modèle inconnu : le prix n'est qu'un ordre de grandeur, on demande le modèle en priorité
+      if (!p.modele) bloc.push(carteModele(a));
+
       bloc.push(h('div', { class: 'onglets', role: 'tablist' },
         ['vinted', 'lbc'].map((pl) => h('button', {
           class: pl === plateforme ? 'actif' : '', role: 'tab', 'aria-selected': String(pl === plateforme),
@@ -513,6 +516,32 @@ async function ecranDetail(id) {
         toast(e.message);
       }
     } }, toutRefaire ? 'Relancer l’analyse complète' : 'Relancer l’étude de prix');
+  }
+
+  // Choix du modèle : un toucher sur un candidat (ou saisie libre) relance l'étude de prix
+  function carteModele(a) {
+    const p = a.produit;
+    const saisie = h('input', { type: 'text', placeholder: 'Ex. LSX II, Q150… (souvent sur l’étiquette au dos)' });
+    const valider = async (modele) => {
+      modele = (modele ?? '').trim();
+      if (!modele) return toast('Indique un modèle');
+      const marque = p.marque ? `${p.marque} ` : '';
+      const np = {
+        ...p,
+        modele,
+        modeles_possibles: [],
+        requete_recherche: `${marque}${modele}`.trim(),
+        requete_recherche_large: p.requete_recherche_large || `${marque}${p.type_objet ?? ''}`.trim(),
+      };
+      await enregistrer({ produit: np });
+      try { await lancerAnalyse(a.id); toast(`Étude de prix relancée pour ${modele}`); } catch (e) { toast(e.message); }
+    };
+    return h('section', { class: 'carte modele' },
+      h('h2', {}, 'Quel modèle exactement ?'),
+      h('p', { class: 'aide' }, 'Sans le modèle, le prix n’est qu’un ordre de grandeur. Choisis ou saisis-le, l’étude de prix se relance.'),
+      (p.modeles_possibles ?? []).length > 0 && h('div', { class: 'puces' },
+        p.modeles_possibles.map((m) => h('button', { class: 'puce', onclick: () => valider(m) }, m))),
+      h('div', { class: 'saisie-modele' }, saisie, h('button', { class: 'btn principal', onclick: () => valider(saisie.value) }, 'OK')));
   }
 
   // L'utilisateur corrige ce que l'agent produit a mal lu ; on relance seulement l'étude de prix.

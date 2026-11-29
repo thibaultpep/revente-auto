@@ -149,3 +149,7 @@ details[open] summary { margin-bottom: 4px; }
 #diag { position: fixed; left: 8px; right: 8px; bottom: 8px; z-index: 50; max-height: 30vh; overflow: auto; margin: 0;
   background: #fde7e4; color: #b42318; border: 1px solid #b42318; border-radius: 10px; padding: 8px; font-size: 12px; white-space: pre-wrap; }
 label.btn { display: inline-flex; color: var(--encre); font-size: 1rem; position: relative; overflow: hidden; }
+.carte.modele { border-color: var(--encours); background: var(--encours-clair); }
+.puces { display: flex; flex-wrap: wrap; gap: 8px; }
+.puce { font: inherit; font-weight: 600; padding: 8px 14px; border-radius: 999px; border: 1px solid var(--encours); background: #fff; color: var(--encre); }
+.saisie-modele { display: grid; grid-template-columns: 1fr auto; gap: 8px; }

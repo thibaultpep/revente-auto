@@ -53,16 +53,17 @@ type Part = { text: string } | { inline_data: { mime_type: string; data: string 
 const MODELES_VISION = (Deno.env.get("GEMINI_MODELES_VISION") ?? "gemini-3.8-flash,gemini-3.5-flash-lite").split(",");
 const MODELES_RAPIDES = (Deno.env.get("GEMINI_MODELES_RAPIDES") ?? "gemini-3.5-flash-lite,gemini-3.8-flash").split(",");
 
-async function appelGemini(modele: string, parts: Part[], etape: string): Promise<{ ok: boolean; reessayable: boolean; data?: any; erreur?: string }> {
+async function appelGemini(modele: string, parts: Part[], etape: string, poussee = false): Promise<{ ok: boolean; reessayable: boolean; data?: any; erreur?: string }> {
   const debut = Date.now();
   const generationConfig: Record<string, unknown> = { responseMimeType: "application/json", temperature: 0.2 };
-  if (modele.includes("3.8-flash")) generationConfig.thinkingConfig = { thinkingLevel: "low" };
+  // Identification du produit : réflexion poussée (gratuite, juste plus lente). Le reste : réflexion courte.
+  if (modele.includes("3.8-flash")) generationConfig.thinkingConfig = { thinkingLevel: poussee ? "high" : "low" };
   try {
     const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${modele}:generateContent`, {
       method: "POST",
       headers: { "Content-Type": "application/json", "x-goog-api-key": GEMINI_KEY },
       body: JSON.stringify({ contents: [{ role: "user", parts }], generationConfig }),
-      signal: AbortSignal.timeout(40_000),
+      signal: AbortSignal.timeout(poussee ? 70_000 : 40_000),
     });
     console.log(`[${etape}] ${modele} ${res.status} en ${Date.now() - debut} ms`);
     if (!res.ok) {
@@ -76,10 +77,10 @@ async function appelGemini(modele: string, parts: Part[], etape: string): Promis
   }
 }
 
-async function gemini(parts: Part[], etape: string, modeles = MODELES_RAPIDES): Promise<any> {
+async function gemini(parts: Part[], etape: string, modeles = MODELES_RAPIDES, poussee = false): Promise<any> {
   const erreurs: string[] = [];
   for (const modele of modeles) {
-    const r = await appelGemini(modele.trim(), parts, etape);
+    const r = await appelGemini(modele.trim(), parts, etape, poussee);
     if (!r.ok) {
       erreurs.push(r.erreur ?? "?");
       if (r.reessayable) continue;
@@ -128,13 +129,16 @@ Analyse ces photos d'un objet à vendre.${note ? `\nNote du vendeur (prioritaire
 Règles :
 - N'invente rien. Si une info (taille, modèle exact, matière) n'est pas lisible, mets null et ajoute une question dans "questions".
 - Décris honnêtement les défauts visibles.
-- Les requêtes de recherche servent à trouver des annonces comparables : courtes (2 à 5 mots), marque + modèle/type, sans adjectifs.
+- Le MODÈLE exact fait le prix (une enceinte KEF vaut 50 € ou 1 500 € selon le modèle). Cherche-le activement : étiquette, plaque au dos ou dessous, inscription, numéro de référence, et design caractéristique (forme, grille, connectique, coloris).
+- Si tu n'es pas certain du modèle : mets "modele": null, donne jusqu'à 3 candidats crédibles dans "modeles_possibles" (du plus probable au moins probable), et ajoute dans "questions" une demande de photo précise (ex « Photographie l'étiquette au dos de l'enceinte »).
+- Les requêtes de recherche servent à trouver des annonces comparables : courtes (2 à 5 mots), marque + modèle (ou meilleur candidat) + type, sans adjectifs ni quantités (pas de « deux », « lot », « paire de »).
 
 Réponds UNIQUEMENT en JSON :
 {
   "type_objet": string,
   "marque": string|null,
   "modele": string|null,
+  "modeles_possibles": string[],         // candidats si le modèle n'est pas certain, sinon []
   "categorie_vinted": string|null,       // ex "Femmes > Vêtements > Manteaux", null si l'objet ne va pas sur Vinted
   "categorie_lbc": string,               // ex "Mode", "Électroménager", "Consoles"
   "taille": string|null,
@@ -142,7 +146,7 @@ Réponds UNIQUEMENT en JSON :
   "matiere": string|null,
   "etat": one of ${JSON.stringify(ETATS)},
   "defauts": string[],
-  "adapte_vinted": boolean,              // Vinted = mode, maison, déco, jeux, électronique légère expédiable
+  "adapte_vinted": boolean,              // Vinted = mode, maison, déco, jeux, high-tech et audio expédiables en colis (< 30 kg). false seulement si encombrant ou très lourd
   "titre_vinted": string,                // max 60 caractères
   "titre_lbc": string,                   // max 60 caractères
   "description_vinted": string,          // ton naturel, 3-6 lignes, mots-clés utiles, état, dimensions/taille
@@ -154,7 +158,7 @@ Réponds UNIQUEMENT en JSON :
   "questions": string[]
 }`,
     },
-  ], "produit", MODELES_VISION);
+  ], "produit", MODELES_VISION, true);
 }
 
 // ---------- Agents 2 & 3 : marché (asynchrone via Apify) ----------
@@ -274,7 +278,14 @@ async function terminerPlateforme(admin: SupabaseClient, cible: Table, ligneId: 
     const decision = normaliserDecision(await teamLead(ligne.produit, ligne.marche_vinted, ligne.marche_lbc));
     // Garde-fou : la confiance ne peut pas dépasser ce que permet le nombre de comparables
     const nb = (ligne.marche_vinted?.global?.nb ?? 0) + (ligne.marche_lbc?.global?.nb ?? 0);
-    const plafond = nb < 3 ? 0.4 : nb < 6 ? 0.6 : nb < 10 ? 0.8 : 1;
+    let plafond = nb < 3 ? 0.4 : nb < 6 ? 0.6 : nb < 10 ? 0.8 : 1;
+    // Modèle inconnu + prix très dispersés : le prix proposé n'est qu'un ordre de grandeur
+    const g = ligne.marche_lbc?.global?.nb ? ligne.marche_lbc.global : ligne.marche_vinted?.global;
+    const disperse = g?.p25 && g?.p75 && g.p75 / g.p25 > 2.5;
+    if (!ligne.produit?.modele && disperse) {
+      plafond = Math.min(plafond, 0.3);
+      decision.alertes = [`Modèle inconnu : les prix comparables vont de ${g.min} à ${g.max} €. Indique le modèle pour un prix fiable.`, ...decision.alertes];
+    }
     if (typeof decision?.confiance === "number" && decision.confiance > plafond) decision.confiance = plafond;
     decision.nb_comparables = nb;
     await admin.from(cible).update({ decision, statut: "pret" }).eq("id", ligneId);
